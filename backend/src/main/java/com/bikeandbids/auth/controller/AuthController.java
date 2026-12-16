@@ -118,6 +118,7 @@ public class AuthController {
         clearCookie.setPath("/");
         clearCookie.setMaxAge(0);
         clearCookie.setHttpOnly(true);
+        clearCookie.setSecure(request.isSecure());
         response.addCookie(clearCookie);
 
         String postLogoutUri = URLEncoder.encode(frontendBaseUrl + "/", StandardCharsets.UTF_8);
