@@ -1,0 +1,26 @@
+spring:
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:bike_and_bids}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=UTF-8
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  cloud:
+    vault:
+      token: ${VAULT_TOKEN:dev-root-token}
+  jpa:
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+
+app:
+  security:
+    pii-encryption:
+      mode: ${PII_ENCRYPTION_MODE:vault}
+      transit-key: ${VAULT_TRANSIT_KEY:bikefax-pii}
+      # Used only when PII_ENCRYPTION_MODE=local (offline unit/smoke runs without Vault)
+      base64-key: ${PII_ENCRYPTION_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+  verification:
+    provider: mock
+  payment:
+    provider: mock

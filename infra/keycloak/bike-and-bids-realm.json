@@ -1,0 +1,114 @@
+{
+  "realm": "bike-and-bids",
+  "enabled": true,
+  "displayName": "Bike & Bids",
+  "registrationAllowed": true,
+  "registrationEmailAsUsername": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "editUsernameAllowed": false,
+  "roles": {
+    "realm": [
+      { "name": "BUYER", "description": "Browse, bid on auctions, submit offers, book inspections" },
+      { "name": "SELLER", "description": "List bikes, consent to DigiLocker RC pull, accept offers" },
+      { "name": "MECHANIC", "description": "View assigned delivery dossiers and submit inspection verdicts" },
+      { "name": "ADMIN", "description": "Platform moderation and audit administration" }
+    ]
+  },
+  "defaultRoles": ["BUYER"],
+  "clients": [
+    {
+      "clientId": "bike-and-bids-frontend",
+      "name": "Bike & Bids React SPA (Legacy Public Client)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": [
+        "http://localhost:5173/*",
+        "http://localhost:8080/swagger-ui/*"
+      ],
+      "webOrigins": [
+        "http://localhost:5173",
+        "http://localhost:8080"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
+    },
+    {
+      "clientId": "bike-and-bids-backend",
+      "name": "Bike & Bids Spring Boot BFF & Resource Server",
+      "enabled": true,
+      "bearerOnly": false,
+      "publicClient": false,
+      "secret": "dev-keycloak-bff-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": [
+        "http://localhost:5173/login/oauth2/code/*",
+        "http://localhost:8080/login/oauth2/code/*",
+        "http://localhost:5173/*",
+        "http://localhost:8080/*"
+      ],
+      "webOrigins": [
+        "http://localhost:5173",
+        "http://localhost:8080"
+      ],
+      "attributes": {
+        "post.logout.redirect.uris": "http://localhost:5173/*##http://localhost:8080/*"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "buyer@bikeandbids.in",
+      "email": "buyer@bikeandbids.in",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Aarav",
+      "lastName": "Kulkarni",
+      "credentials": [
+        { "type": "password", "value": "Password@123", "temporary": false }
+      ],
+      "realmRoles": ["BUYER"]
+    },
+    {
+      "username": "seller@bikeandbids.in",
+      "email": "seller@bikeandbids.in",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Kabir",
+      "lastName": "Deshmukh",
+      "credentials": [
+        { "type": "password", "value": "Password@123", "temporary": false }
+      ],
+      "realmRoles": ["SELLER"]
+    },
+    {
+      "username": "mechanic@bikeandbids.in",
+      "email": "mechanic@bikeandbids.in",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Vikram",
+      "lastName": "Joshi",
+      "credentials": [
+        { "type": "password", "value": "Password@123", "temporary": false }
+      ],
+      "realmRoles": ["MECHANIC"]
+    },
+    {
+      "username": "admin@bikeandbids.in",
+      "email": "admin@bikeandbids.in",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Platform",
+      "lastName": "Admin",
+      "credentials": [
+        { "type": "password", "value": "Password@123", "temporary": false }
+      ],
+      "realmRoles": ["ADMIN"]
+    }
+  ]
+}

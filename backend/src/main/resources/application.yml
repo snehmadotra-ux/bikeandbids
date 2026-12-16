@@ -1,0 +1,96 @@
+spring:
+  application:
+    name: bike-and-bids-backend
+  profiles:
+    default: dev
+  config:
+    import: optional:vault://
+  cloud:
+    vault:
+      enabled: ${VAULT_ENABLED:true}
+      uri: ${VAULT_URI:http://127.0.0.1:8200}
+      authentication: TOKEN
+      token: ${VAULT_TOKEN:}
+      fail-fast: false
+      kv:
+        enabled: true
+        backend: secret
+        default-context: bike-and-bids-backend
+      transit:
+        enabled: true
+  jackson:
+    time-zone: UTC
+    serialization:
+      write-dates-as-timestamps: false
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  security:
+    oauth2:
+      client:
+        registration:
+          keycloak:
+            client-id: ${KEYCLOAK_CLIENT_ID:bike-and-bids-backend}
+            client-secret: ${KEYCLOAK_CLIENT_SECRET:}
+            authorization-grant-type: authorization_code
+            scope: openid,profile,email
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+        provider:
+          keycloak:
+            authorization-uri: ${KEYCLOAK_AUTH_BASE_URI:http://localhost:8180/realms/bike-and-bids}/protocol/openid-connect/auth
+            token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/bike-and-bids/protocol/openid-connect/token}
+            user-info-uri: ${KEYCLOAK_USERINFO_URI:http://localhost:8180/realms/bike-and-bids/protocol/openid-connect/userinfo}
+            jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/bike-and-bids/protocol/openid-connect/certs}
+            user-name-attribute: sub
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/bike-and-bids}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/bike-and-bids/protocol/openid-connect/certs}
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 50MB
+
+server:
+  port: ${SERVER_PORT:8080}
+  forward-headers-strategy: framework
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
+
+app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  security:
+    pii-encryption:
+      mode: ${PII_ENCRYPTION_MODE:vault}
+      transit-key: ${VAULT_TRANSIT_KEY:bikefax-pii}
+      base64-key: ${PII_ENCRYPTION_KEY:}
+  storage:
+    local-dir: ${MEDIA_STORAGE_DIR:./uploads}
+  auction:
+    soft-close-window-seconds: 120
+    soft-close-extension-seconds: 120
+    expiry-check-interval-ms: 15000
+  booking:
+    default-fee-inr: ${BOOKING_FEE_INR:499.00}
+  frontend:
+    base-url: ${FRONTEND_BASE_URL:http://localhost:5173}
+  verification:
+    api-setu-client-id: ${API_SETU_CLIENT_ID:}
+    api-setu-client-secret: ${API_SETU_CLIENT_SECRET:}
+    aggregator-api-key: ${AGGREGATOR_API_KEY:}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html

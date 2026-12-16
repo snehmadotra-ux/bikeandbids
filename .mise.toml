@@ -1,0 +1,4 @@
+# System/global-mise Java 21 and MySQL (Scoop) are used directly to avoid duplicate downloads.
+[tools]
+vault = "latest"
+maven = "3.9"
