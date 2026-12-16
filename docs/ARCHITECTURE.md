@@ -1,7 +1,7 @@
 # Bike & Bids — System Architecture & Java/Spring Boot Project Blueprint
 
 > **Workspace:** `C:\myFiles\bikeandbids`  
-> **Core Stack:** Java 21 + Spring Boot 3.4 (Maven) + MySQL 8.x + Flyway + Keycloak (OIDC) + HashiCorp Vault (KV v2 + Transit) + WebSockets (STOMP) paired with React + Vite.
+> **Core Stack:** Java 21 + Spring Boot 3.4 (Maven) + MySQL 8.x / 26.x + Flyway + Keycloak 26 (Confidential OIDC BFF) + HashiCorp Vault (KV v2 + Transit) + STOMP WebSockets + React 19 / TypeScript / Vite 6 / Tailwind CSS v4.
 
 ---
 
@@ -101,7 +101,14 @@ C:\myFiles\bikeandbids\
 │   │   └── setup-vault.ps1             # Enables Transit (bikefax-pii), KV v2, and loads policy
 │   └── scripts\start-dev-infra.ps1     # Idempotent launcher for Vault (-VaultOnly) + Keycloak
 │
-├── frontend\                           # React + Vite + Tailwind CSS (Phase 4)
+├── frontend\                           # React 19 + TypeScript + Vite 6 + Tailwind v4 SPA (Phase 4)
+│   ├── package.json
+│   ├── vite.config.ts                  # Single-origin proxy (/api, /oauth2, /login, /ws with xfwd)
+│   └── src\
+│       ├── lib\ (api.ts, auth.tsx, format.ts, ws.ts)   # HttpOnly cookie + X-XSRF-TOKEN client & STOMP
+│       ├── components\ (Navbar, ListingCard, CountdownBadge, BikePlaceholder, TrustScorecard, InspectionReportView)
+│       ├── pages\ (ExplorePage, ListingDetailPage, SellPage, BookingsPage, MechanicPage)
+│       └── types\api.ts
 │
 └── backend\                            # Spring Boot 3.4 + Java 21 + Maven
     ├── pom.xml
@@ -112,7 +119,7 @@ C:\myFiles\bikeandbids\
         │   │   ├── BikeAndBidsApplication.java
         │   │   │
         │   │   ├── config\
-        │   │   │   ├── SecurityConfig.java          # OAuth2 Resource Server + Keycloak JWT converter
+        │   │   │   ├── SecurityConfig.java          # BFF OAuth2 Login + Resource Server + SPA CSRF
         │   │   │   ├── WebSocketConfig.java         # STOMP /ws endpoint + /topic broker
         │   │   │   ├── StorageConfig.java           # Local / S3 media properties
         │   │   │   └── OpenApiConfig.java           # Swagger UI (/swagger-ui.html)
@@ -136,13 +143,12 @@ C:\myFiles\bikeandbids\
         │   │   │   └── util\TimeProvider.java       # Clock abstraction for testable auction timers
         │   │   │
         │   │   ├── auth\
-        │   │   │   ├── controller\AuthController.java      # GET/PATCH /api/v1/auth/me
-        │   │   │   ├── service\AuthService.java            # JIT sync from Keycloak JWT sub -> MySQL
-        │   │   │   ├── security\KeycloakJwtAuthenticationConverter.java
-        │   │   │   ├── model\User.java
-        │   │   │   ├── model\Role.java                     # BUYER, SELLER, MECHANIC, ADMIN
+        │   │   │   ├── controller\AuthController.java      # /auth/{session,login,register,logout,me}
+        │   │   │   ├── service\AuthService.java            # OidcUser/Jwt JIT sync & email-verified sub rebind
+        │   │   │   ├── security\ (KeycloakOidcUserService, KeycloakJwtAuthenticationConverter, SpaCsrfTokenRequestHandler, CsrfCookieFilter)
+        │   │   │   ├── model\ (User, Role)                 # BUYER, SELLER, MECHANIC, ADMIN
         │   │   │   ├── repository\UserRepository.java
-        │   │   │   └── dto\...
+        │   │   │   └── dto\ (AuthSessionResponse, UserProfileResponse, UpdateProfileRequest)
         │   │   │
         │   │   ├── listing\                         # Phase 2
         │   │   │   ├── controller\ (ListingController, CommentController)
@@ -558,13 +564,14 @@ sequenceDiagram
 | Engine / Path | Purpose | Dev Setup (`setup-vault.ps1`) | Production Policy & Controls |
 | :--- | :--- | :--- | :--- |
 | **`transit/keys/bikefax-pii`** | Encryption-as-a-Service (`aes256-gcm96`) for RC, chassis, engine, and owner name | Enabled in dev mode (`VaultTransitPiiEncryptionService`); offline fallback via `PII_ENCRYPTION_MODE=local` (`LocalAesPiiEncryptionService`) | Least-privilege ACL policy ([`bike-and-bids-policy.hcl`](../infra/vault/bike-and-bids-policy.hcl)) allowing `update` only on `transit/encrypt/bikefax-pii` and `transit/decrypt/bikefax-pii`; supports zero-downtime key rotation (`vault:v1:` -> `vault:v2:`) |
-| **`secret/bike-and-bids-backend`** | External API keys & credentials (`app.verification.*`, payment gateway secrets) | Seeded by `infra\vault\setup-vault.ps1`; read via `spring.config.import=optional:vault://` | Spring Cloud Vault with `fail-fast: true` (`application-prod.yml`), AppRole or K8s/cloud IAM auth instead of static root token |
+| **`secret/bike-and-bids-backend`** | Confidential OAuth2 `client-secret` + external API secrets (`spring.security.oauth2.client.registration.keycloak.client-secret`, `app.verification.*`) | Seeded by `infra\vault\setup-vault.ps1` (`dev-keycloak-bff-secret`); read via `spring.config.import=optional:vault://` | Spring Cloud Vault with `fail-fast: true` (`application-prod.yml`), AppRole or K8s/cloud IAM auth instead of static root token |
 | **`sys/audit`** | Tamper-evident cryptographic audit log of every Transit decrypt call | Dev server in-memory console/stdout | File/syslog audit backend shipped to SIEM alongside MySQL `verification_access_logs` |
 
 ### Keycloak BFF Auth Architecture (Zero Tokens in Browser JS)
 * **Realm:** `bike-and-bids` (`infra/keycloak/bike-and-bids-realm.json`) with realm roles `BUYER`, `SELLER`, `MECHANIC`, `ADMIN`.
-* **Confidential BFF Client:** `bike-and-bids-backend` runs as a confidential OAuth2 client (`spring-boot-starter-oauth2-client`) with its `client-secret` stored in **HashiCorp Vault KV** (`secret/bike-and-bids-backend`). React never loads `keycloak-js` or touches tokens—it authenticates via `/api/v1/auth/login`, `/api/v1/auth/register`, `/api/v1/auth/session`, and `/api/v1/auth/logout` backed by an `HttpOnly; SameSite=Lax` session cookie + `XSRF-TOKEN` (`SpaCsrfTokenRequestHandler`).
-* **User Sync & Role Mapping:** `KeycloakOidcUserService` (for BFF sessions) and `KeycloakJwtAuthenticationConverter` (for Bearer JWTs) map `realm_access.roles` to `ROLE_*` authorities, and `AuthService` JIT-syncs Keycloak's `sub` claim into `users.keycloak_sub`.
+* **Confidential BFF Client:** `bike-and-bids-backend` runs as a confidential OAuth2 client (`spring-boot-starter-oauth2-client`, Authorization Code + PKCE S256) with its `client-secret` stored in **HashiCorp Vault KV** (`secret/bike-and-bids-backend`). React never loads `keycloak-js` or touches tokens.
+* **Cookie, Proxy & CSRF Mechanics:** Vite proxies `/api`, `/oauth2`, `/login`, and `/ws` with `xfwd: true` while Spring Boot sets `server.forward-headers-strategy: framework`, keeping OAuth2 redirects on the single origin (`http://localhost:5173`). State is carried in an `HttpOnly; SameSite=Lax` `JSESSIONID` cookie; mutations from the SPA send `X-XSRF-TOKEN` from the `XSRF-TOKEN` cookie (`CookieCsrfTokenRepository.withHttpOnlyFalse()`, `SpaCsrfTokenRequestHandler`, `CsrfCookieFilter`), while Bearer JWT API callers skip CSRF. `POST /api/v1/auth/logout` clears the Spring session and returns Keycloak's RP-initiated logout URL.
+* **User Sync & Role Mapping:** `KeycloakOidcUserService` (for BFF sessions) and `KeycloakJwtAuthenticationConverter` (for Bearer JWTs) map `realm_access.roles` to `ROLE_*` authorities. `AuthService` JIT-syncs Keycloak's `sub` claim into `users.keycloak_sub` and rebinds `keycloak_sub` via verified email (`User.rebindKeycloakSub`) if realm users are re-seeded.
 
 ---
 
@@ -573,7 +580,8 @@ sequenceDiagram
 | Module | Endpoint / Channel | Purpose | Auth Role |
 | :--- | :--- | :--- | :--- |
 | **Health** | `GET /api/v1/health` | Application health check | Public |
-| **Auth** | Keycloak OIDC (`/realms/bike-and-bids`), `GET/PATCH /api/v1/auth/me` | Login/Register on Keycloak; JIT-sync & update profile in MySQL | Authenticated |
+| **BFF Auth** | `GET /api/v1/auth/session`, `GET /api/v1/auth/login`, `GET /api/v1/auth/register`, `POST /api/v1/auth/logout` | Inspect session status, start Keycloak OAuth2 login/registration, clear session & return RP-logout URL | Public / BFF Session |
+| **User Profile** | `GET/PATCH /api/v1/auth/me` | Fetch or update JIT-synced user profile in MySQL | Authenticated |
 | **Listings** | `GET /api/v1/listings`, `GET /api/v1/listings/{id}` | Paginated search & full listing details (**non-PII trust badges only**) | Public |
 | **Listings** | `POST /api/v1/listings`, `PATCH /api/v1/listings/{id}`, `POST /api/v1/listings/{id}/publish`, `GET /api/v1/listings/mine`, `POST /api/v1/listings/{id}/media` | Create, edit, publish, attach media, view seller inventory | `SELLER` |
 | **Media** | `POST /api/v1/media/upload`, `GET /api/v1/media/{folder}/{filename}` | Upload & serve local photos/videos | `SELLER`/`MECHANIC` (Upload), Public (GET) |
@@ -597,16 +605,17 @@ Native Windows setup (no Docker/WSL2 required):
 
 * **Java 21 & Node:** Already managed globally via `mise` (`C:\Users\Sneha\.config\mise\config.toml`).
 * **HashiCorp Vault & Maven 3.9:** Managed per-repo via [`.mise.toml`](../.mise.toml) (`vault = "latest"`, `maven = "3.9"`). Vault runs locally via `vault server -dev` on `http://127.0.0.1:8200` (or `.\infra\scripts\start-dev-infra.ps1 -VaultOnly`); [`infra/vault/setup-vault.ps1`](../infra/vault/setup-vault.ps1) enables `transit` (`bikefax-pii`), seeds `secret/bike-and-bids-backend`, and loads [`infra/vault/bike-and-bids-policy.hcl`](../infra/vault/bike-and-bids-policy.hcl).
-* **MySQL 8+ / MySQL Server:** Installed via Scoop (`mysql`); create schema `bike_and_bids` (`utf8mb4_unicode_ci`) before booting Spring Boot so Flyway runs `V1__`..`V7__`.
+* **MySQL 8+ / 26.x Server:** Installed via Scoop (`mysql`, started with `mysqld --standalone` or console service); create schema `bike_and_bids` (`utf8mb4_unicode_ci`) before booting Spring Boot so Flyway runs `V1__`..`V7__`.
 * **Keycloak (Native Windows `kc.bat`):** Uses `KEYCLOAK_HOME`, `C:\keycloak`, or `.tools\keycloak` (`kc.bat start-dev --http-port=8180 --import-realm`) with [`infra/keycloak/bike-and-bids-realm.json`](../infra/keycloak/bike-and-bids-realm.json).
-* **Spring Boot (`dev` profile):** `application-dev.yml` connects to MySQL (`3306`), Keycloak (`8180`), and Vault (`8200` via `optional:vault://`). Swagger UI is exposed at `/swagger-ui.html`.
+* **Spring Boot (`dev` profile):** `cd backend; mvn spring-boot:run "-Dspring-boot.run.profiles=dev"` connects to MySQL (`3306`), Keycloak (`8180`), and Vault (`8200` via `optional:vault://` for `client-secret` and `bikefax-pii`). Swagger UI is exposed at `/swagger-ui.html`.
+* **React + Vite Dev Server (`frontend/`):** `cd frontend; npm install; npm run dev -- --host --port 5173` serves the SPA on `http://localhost:5173` and proxies `/api`, `/oauth2`, `/login`, and `/ws` (`xfwd: true`) to `http://localhost:8080`.
 
 ---
 
 ## 9. Build Phases & Status
 
 1. **Phase 1 — Backend Foundation & Security Infra (Complete):**
-   * Maven POM (`Spring Boot 3.4`, `spring-boot-starter-oauth2-resource-server`, `spring-cloud-starter-vault-config`, Flyway, MySQL), `V1__`..`V7__` SQL schema, `KeycloakJwtAuthenticationConverter`, `AuthController`/`AuthService`, `VaultTransitPiiEncryptionService` + `LocalAesPiiEncryptionService`.
+   * Maven POM (`Spring Boot 3.4`, `spring-boot-starter-oauth2-client` BFF + `spring-boot-starter-oauth2-resource-server`, `spring-cloud-starter-vault-config`, Flyway, MySQL), `V1__`..`V7__` SQL schema, `SpaCsrfTokenRequestHandler`, `KeycloakOidcUserService`, `KeycloakJwtAuthenticationConverter`, `AuthController`/`AuthService`, and `VaultTransitPiiEncryptionService` + `LocalAesPiiEncryptionService`.
 2. **Phase 2 — Core Marketplace, Vehicle History & Auction Engine (Complete):** `listing`, `vehiclehistory` (consent audit, Vault Transit encryption, DigiLocker/eChallan clients + mock, `MechanicDossierAccessGuard`), `auction` (`PESSIMISTIC_WRITE` + soft-close + STOMP WebSocket + `AuctionExpiryJob`), and `offer` APIs.
 3. **Phase 3 — Mechanic Delivery, Payment & Inspection Module (Complete):** `media`, `payment` (`MockPaymentGateway`), `inspection` (`MechanicController`, `BookingController`, `InspectionController`, 24-point checklist + `GREEN/YELLOW/RED` verdict engine).
-4. **Phase 4 — React Frontend (Next):** Scaffold `C:\myFiles\bikeandbids\frontend` (React + Vite + Tailwind) wired to Keycloak PKCE login, Spring Boot REST APIs, and STOMP WebSocket feeds.
+4. **Phase 4 — React Frontend (Complete):** Built React 19 + TypeScript + Vite 6 + Tailwind v4 SPA (`ExplorePage`, `ListingDetailPage`, `SellPage`, `BookingsPage`, `MechanicPage`) with zero browser JWTs (BFF `HttpOnly` cookie + `X-XSRF-TOKEN`), BikeWale-inspired filtering, Cars & Bids soft-close live bidding over STOMP, and Spinny-style BikeFax trust badges & 24-point inspection scorecard.
