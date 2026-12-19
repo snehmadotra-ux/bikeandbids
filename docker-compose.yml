@@ -1,0 +1,58 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: bike-and-bids-backend:local
+    container_name: bike-and-bids-backend
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SERVER_PORT: 8080
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: bike_and_bids
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      VAULT_ENABLED: "true"
+      VAULT_URI: http://vault:8200
+      VAULT_TOKEN: ${VAULT_TOKEN:-dev-root-token}
+      VAULT_TRANSIT_KEY: bikefax-pii
+      PII_ENCRYPTION_MODE: vault
+      KEYCLOAK_CLIENT_ID: bike-and-bids-backend
+      KEYCLOAK_AUTH_BASE_URI: ${KEYCLOAK_AUTH_BASE_URI:-http://localhost:8180/realms/bike-and-bids}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/bike-and-bids}
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/bike-and-bids/protocol/openid-connect/token
+      KEYCLOAK_USERINFO_URI: http://keycloak:8080/realms/bike-and-bids/protocol/openid-connect/userinfo
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/bike-and-bids/protocol/openid-connect/certs
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:5173}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+      MEDIA_STORAGE_DIR: /app/uploads
+    ports:
+      - "8080:8080"
+    volumes:
+      - bike_uploads:/app/uploads
+    networks:
+      - infra_default
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: bike-and-bids-frontend:local
+    container_name: bike-and-bids-frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "5173:80"
+    networks:
+      - infra_default
+    restart: unless-stopped
+
+volumes:
+  bike_uploads:
+
+networks:
+  infra_default:
+    external: true

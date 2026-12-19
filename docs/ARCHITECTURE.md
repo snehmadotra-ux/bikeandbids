@@ -599,16 +599,17 @@ sequenceDiagram
 
 ---
 
-## 8. Local Development Configuration (`mise` + Scoop + Native Windows)
+## 8. Local Development Configuration (WSL2 Docker Compose)
 
-Native Windows setup (no Docker/WSL2 required):
+Shared WSL2 Docker Compose stack (`c:\Coding Platfrom\infra\docker-compose.yml`, final ports set in `c:\Coding Platfrom\infra\.env`):
 
-* **Java 21 & Node:** Already managed globally via `mise` (`C:\Users\Sneha\.config\mise\config.toml`).
-* **HashiCorp Vault & Maven 3.9:** Managed per-repo via [`.mise.toml`](../.mise.toml) (`vault = "latest"`, `maven = "3.9"`). Vault runs locally via `vault server -dev` on `http://127.0.0.1:8200` (or `.\infra\scripts\start-dev-infra.ps1 -VaultOnly`); [`infra/vault/setup-vault.ps1`](../infra/vault/setup-vault.ps1) enables `transit` (`bikefax-pii`), seeds `secret/bike-and-bids-backend`, and loads [`infra/vault/bike-and-bids-policy.hcl`](../infra/vault/bike-and-bids-policy.hcl).
-* **PostgreSQL 19.x Server:** Installed via Scoop (`postgresql`, started with `pg_ctl -D $env:PGDATA start` or `postgres.exe -D $env:PGDATA`); create databases `bike_and_bids` and `keycloak` before booting Spring Boot and Keycloak so Flyway runs `V1__`..`V7__` and Keycloak initializes its schema.
-* **Keycloak (Native Windows `kc.bat`):** Uses `KEYCLOAK_HOME`, `C:\keycloak`, or `.tools\keycloak` (`kc.bat start-dev --http-port=8180 --import-realm` with `KC_DB=postgres` pointing at `jdbc:postgresql://localhost:5432/keycloak`) and [`infra/keycloak/bike-and-bids-realm.json`](../infra/keycloak/bike-and-bids-realm.json).
-* **Spring Boot (`dev` profile):** `cd backend; mvn spring-boot:run "-Dspring-boot.run.profiles=dev"` connects to PostgreSQL (`5432`), Keycloak (`8180`), and Vault (`8200` via `optional:vault://` for `client-secret` and `bikefax-pii`). Swagger UI is exposed at `/swagger-ui.html`.
-* **React + Vite Dev Server (`frontend/`):** `cd frontend; npm install; npm run dev -- --host --port 5173` serves the SPA on `http://localhost:5173` and proxies `/api`, `/oauth2`, `/login`, and `/ws` (`xfwd: true`) to `http://localhost:8080`.
+* **PostgreSQL 17 (`coding-postgres`, `:5432`):** Shared instance with isolated database `bike_and_bids` (`postgres`/`postgres`, leaving `openhands_poc` isolated). Flyway runs `V1__`..`V7__` on boot.
+* **HashiCorp Vault 1.18 (`coding-vault`, `:8200`):** Dev mode for local staging (switch to file/raft storage before real secrets). [`infra/vault/setup-vault.ps1`](../infra/vault/setup-vault.ps1) enables `transit` (`bikefax-pii`), seeds `secret/bike-and-bids-backend`, and loads [`infra/vault/bike-and-bids-policy.hcl`](../infra/vault/bike-and-bids-policy.hcl) without touching `coding-platform/`.
+* **Keycloak 26.0 (`coding-keycloak`, `:8180`):** Imports [`infra/keycloak/bike-and-bids-realm.json`](../infra/keycloak/bike-and-bids-realm.json) as an isolated realm alongside `coding-platform`.
+* **WSL2 Keepalive:** `C:\Users\Sneha\.wslconfig` sets `memory=2500MB`, `swap=4GB`, `guiApplications=false`, and `vmIdleTimeout=-1` so Docker Compose ports remain reachable without auto-shutdown.
+* **Spring Boot Backend Container (`bike-and-bids-backend`, `:8080`):** Built via [`backend/Dockerfile`](../backend/Dockerfile) (multi-stage Maven → Temurin 21 JRE Alpine, non-root `app` user, `-Xmx320m`). Connects over `infra_default` Docker DNS (`postgres:5432`, `vault:8200`, `keycloak:8080` for token/userinfo/JWKS) with split-horizon `KEYCLOAK_AUTH_BASE_URI`/`KEYCLOAK_ISSUER_URI` (`http://localhost:8180/realms/bike-and-bids`).
+* **Frontend Nginx Container (`bike-and-bids-frontend`, `:5173 -> 80`):** Built via [`frontend/Dockerfile`](../frontend/Dockerfile) (multi-stage Node 22 → Nginx 1.27 Alpine) using [`frontend/nginx.conf`](../frontend/nginx.conf) to serve `dist/` and reverse-proxy `/api`, `/oauth2`, `/login`, and `/ws` to `bike-and-bids-backend:8080` with `X-Forwarded-Host: $http_host` and `X-Forwarded-Proto: $scheme`.
+* **Compose Entrypoint:** `wsl -e bash -c "cd /mnt/c/myFiles/bikeandbids && docker compose up -d --build"` (no Windows dev servers required).
 
 ---
 

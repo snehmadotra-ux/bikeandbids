@@ -26,48 +26,32 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for full ER diagrams, sequence 
 - `infra/` — Native Windows scripts for HashiCorp Vault (`mise`) and Keycloak (`kc.bat`), Vault ACL policy, and realm configuration
 - `docs/` — System architecture blueprint ([ARCHITECTURE.md](docs/ARCHITECTURE.md)) and UI screenshots
 
-## Prerequisites (Native Windows — Option A)
+## Prerequisites (Full WSL2 Docker Compose Stack)
 
-- Java 21 & Node (via existing system/global `mise`)
-- PostgreSQL 19.x running locally (Scoop `postgresql`)
-- `mise` (provides HashiCorp Vault & Maven 3.9 via `.mise.toml`)
+- **WSL2 (Ubuntu)** running the shared Docker Compose infra at `c:\Coding Platfrom\infra\docker-compose.yml` (`coding-postgres` Postgres 17, `coding-vault` Vault 1.18, `coding-keycloak` Keycloak 26.0) on network `infra_default`, with `vmIdleTimeout=-1` in `~/.wslconfig`.
 
 ## Local Setup & Run
 
-1. **Start PostgreSQL and create the `bike_and_bids` and `keycloak` databases:**
+1. **Start shared WSL2 infrastructure (`5432`, `8200`, `8180`):**
+   Ensure `c:\Coding Platfrom\infra\.env` sets:
+   ```env
+   PG_HOST_PORT=5432
+   VAULT_HOST_PORT=8200
+   KEYCLOAK_HOST_PORT=8180
+   ```
    ```powershell
-   pg_ctl -D $env:PGDATA start
+   wsl -e bash -c "cd '/mnt/c/Coding Platfrom/infra' && docker compose up -d postgres vault keycloak"
    ```
-   ```sql
-   CREATE DATABASE bike_and_bids;
-   CREATE DATABASE keycloak;
-   ```
+   - Isolated Bike & Bids namespaces: PostgreSQL DB `bike_and_bids` (password `postgres`), Vault Transit key `bikefax-pii` + KV `secret/bike-and-bids-backend` (`.\infra\vault\setup-vault.ps1`), and Keycloak realm `bike-and-bids` (test accounts use `Password@123`: `buyer@bikeandbids.in`, `seller@bikeandbids.in`, `mechanic@bikeandbids.in`, `admin@bikeandbids.in`).
 
-2. **Start HashiCorp Vault + Keycloak:**
+2. **Build & run the Bike & Bids containers (production shape):**
    ```powershell
-   .\infra\scripts\start-dev-infra.ps1
+   wsl -e bash -c "cd /mnt/c/myFiles/bikeandbids && docker compose up -d --build"
    ```
-   *(Pass `-VaultOnly` to start only HashiCorp Vault.)*
-   - Vault runs on `http://127.0.0.1:8200` (dev token `dev-root-token`, Transit key `bikefax-pii`, KV secret `secret/bike-and-bids-backend`).
-   - Keycloak runs on `http://localhost:8180` backed by PostgreSQL (`keycloak` DB) with realm `bike-and-bids` imported.
-   - Dev Keycloak accounts (password `Password@123`): `buyer@bikeandbids.in`, `seller@bikeandbids.in`, `mechanic@bikeandbids.in`, `admin@bikeandbids.in`.
+   - `bike-and-bids-backend`: Multi-stage Maven → Temurin 21 JRE Alpine JAR (`-Xmx320m`), internal DNS (`postgres:5432`, `vault:8200`, `keycloak:8080`), exposed on `:8080`.
+   - `bike-and-bids-frontend`: Multi-stage Node 22 → Nginx 1.27 Alpine serving `dist/` and reverse-proxying `/api`, `/oauth2`, `/login`, and `/ws` to `bike-and-bids-backend:8080`, exposed on `:5173`.
 
-3. **Start the Spring Boot BFF backend (`dev` profile):**
-   ```powershell
-   cd backend
-   $env:VAULT_TOKEN="dev-root-token"
-   mvn spring-boot:run "-Dspring-boot.run.profiles=dev"
-   ```
-   *(Run offline unit tests without Vault via `mvn test`.)*
-
-4. **Start the React + Vite frontend:**
-   ```powershell
-   cd frontend
-   npm install
-   npm run dev -- --host --port 5173
-   ```
-
-5. **Open & Verify:**
-   - App: `http://localhost:5173` (proxies `/api`, `/oauth2`, `/login`, `/ws` to `:8080`)
-   - API Health: `GET http://localhost:8080/api/v1/health`
+3. **Open & Verify:**
+   - App: `http://localhost:5173`
+   - API Health: `GET http://localhost:5173/api/v1/health` (or `http://localhost:8080/api/v1/health`)
    - Swagger UI: `http://localhost:8080/swagger-ui/index.html`
