@@ -1,7 +1,7 @@
 # Bike & Bids — System Architecture & Java/Spring Boot Project Blueprint
 
 > **Workspace:** `C:\myFiles\bikeandbids`  
-> **Core Stack:** Java 21 + Spring Boot 3.4 (Maven) + MySQL 8.x / 26.x + Flyway + Keycloak 26 (Confidential OIDC BFF) + HashiCorp Vault (KV v2 + Transit) + STOMP WebSockets + React 19 / TypeScript / Vite 6 / Tailwind CSS v4.
+> **Core Stack:** Java 21 + Spring Boot 3.4 (Maven) + PostgreSQL 19.x + Flyway + Keycloak 26 (Confidential OIDC BFF, backed by PostgreSQL) + HashiCorp Vault (KV v2 + Transit) + STOMP WebSockets + React 19 / TypeScript / Vite 6 / Tailwind CSS v4.
 
 ---
 
@@ -42,7 +42,7 @@ flowchart LR
     end
 
     subgraph Data["Data & Security Infrastructure"]
-        MySQL[("MySQL 8.x + Flyway")]
+        Postgres[("PostgreSQL 19.x + Flyway")]
         Keycloak["Keycloak 26 (OIDC / Roles / MFA)"]
         Vault["HashiCorp Vault (KV v2 + Transit PII Engine)"]
         Storage["Media Storage (Local Dev / S3 Prod)"]
@@ -66,11 +66,11 @@ flowchart LR
     AuctionSvc -->|"After-Commit Event"| WS
     Scheduler --> AuctionSvc
 
-    AuctionSvc --> MySQL
-    HistorySvc --> MySQL
+    AuctionSvc --> Postgres
+    HistorySvc --> Postgres
     HistorySvc -->|"Encrypt / Decrypt RC PII (Transit)"| Vault
-    InspSvc --> MySQL
-    OfferSvc --> MySQL
+    InspSvc --> Postgres
+    OfferSvc --> Postgres
     OfferSvc --> Storage
     InspSvc --> Storage
     InspSvc --> Pay
@@ -79,8 +79,8 @@ flowchart LR
 ```
 
 ### Why a Modular Monolith First?
-* **Single ACID transaction boundary in MySQL:** Updating a `bids` row, extending `auctions.ends_at`, and reading `bike_listings` happens inside one atomic database transaction.
-* **Simple local execution:** One Spring Boot process + local MySQL, Keycloak, and Vault instances, easy to manage with `mise` and Maven.
+* **Single ACID transaction boundary in PostgreSQL:** Updating a `bids` row, extending `auctions.ends_at`, and reading `bike_listings` happens inside one atomic database transaction.
+* **Simple local execution:** One Spring Boot process + local PostgreSQL, Keycloak, and Vault instances, easy to manage with `mise`, Scoop, and Maven.
 * **Clean module seams:** Packages are separated by domain (`auth`, `listing`, `vehiclehistory`, `auction`, `offer`, `inspection`, `payment`, `media`) so any domain can be extracted later if needed.
 
 ---
@@ -222,11 +222,11 @@ C:\myFiles\bikeandbids\
 ```
 
 > **Why Flyway (`db/migration/`) instead of `spring.jpa.hibernate.ddl-auto=update`?**  
-> Keep `ddl-auto: validate` in Spring Boot and let Flyway manage all MySQL schemas, `DECIMAL(12,2)` money columns, UTC `DATETIME(3)` precision, and composite indexes explicitly.
+> Keep `ddl-auto: validate` in Spring Boot and let Flyway manage all PostgreSQL schemas, `DECIMAL(12,2)` money columns, UTC `TIMESTAMPTZ(3)` precision, and composite indexes explicitly.
 
 ---
 
-## 4. MySQL 8.x Database Design
+## 4. PostgreSQL 19.x Database Design
 
 ### Entity-Relationship Diagram
 
@@ -442,9 +442,9 @@ erDiagram
     }
 ```
 
-### Critical MySQL & Privacy Conventions
+### Critical PostgreSQL & Privacy Conventions
 1. **Monetary Types:** `DECIMAL(12, 2)` for all prices, bids, booking fees, challans, and repair deductions—never `FLOAT` or `DOUBLE`.
-2. **Timestamps:** `DATETIME(3)` in UTC for `starts_at`, `ends_at`, `placed_at`, `consented_at`, and `accessed_at` so sub-second bid ordering and audit trails are deterministic.
+2. **Timestamps:** `TIMESTAMPTZ(3)` in UTC for `starts_at`, `ends_at`, `placed_at`, `consented_at`, and `accessed_at` so sub-second bid ordering and audit trails are deterministic.
 3. **DPDPA Strict Isolation (Vault Transit + Mechanic-Only Access):**
    * Sensitive RC attributes (`reg_number_enc`, `chassis_number_enc`, `engine_number_enc`, `rc_owner_name_enc`) are encrypted via **HashiCorp Vault Transit Engine** (`vault:v1:...` ciphertexts in `VARCHAR(512)` columns) so encryption keys never enter Spring Boot memory, and are **never returned on public listing or buyer endpoints**.
    * Public listings expose only **non-PII derived trust flags** (`rc_verified`, `is_hypothecated`, `is_blacklisted`, `insurance_active`, `pending_challan_count`).
@@ -462,14 +462,14 @@ erDiagram
 
 ### A. Concurrency-Safe Live Bidding & Anti-Sniping Soft-Close
 
-When two buyers place bids at the exact same instant, MySQL serializes updates on that specific auction row using **pessimistic row-level locking** (`SELECT ... FOR UPDATE`), and WebSocket broadcasts fire **only after DB commit** so viewers never see rolled-back bids.
+When two buyers place bids at the exact same instant, PostgreSQL serializes updates on that specific auction row using **pessimistic row-level locking** (`SELECT ... FOR UPDATE`), and WebSocket broadcasts fire **only after DB commit** so viewers never see rolled-back bids.
 
 ```mermaid
 sequenceDiagram
     actor B1 as Buyer A
     participant API as AuctionController
     participant SVC as BidService (@Transactional)
-    participant DB as MySQL (InnoDB)
+    participant DB as PostgreSQL
     participant WS as AuctionWsPublisher
 
     B1->>API: POST /api/v1/auctions/{id}/bids {amount}
@@ -532,7 +532,7 @@ sequenceDiagram
     participant API as VehicleHistoryController
     participant GUARD as MechanicDossierAccessGuard
     participant VAULT as HashiCorp Vault (Transit)
-    participant DB as MySQL (Ciphertexts & Audit)
+    participant DB as PostgreSQL (Ciphertexts & Audit)
     participant DL as DigiLocker / API Setu
     participant AGG as B2B eChallan Aggregator
 
@@ -565,7 +565,7 @@ sequenceDiagram
 | :--- | :--- | :--- | :--- |
 | **`transit/keys/bikefax-pii`** | Encryption-as-a-Service (`aes256-gcm96`) for RC, chassis, engine, and owner name | Enabled in dev mode (`VaultTransitPiiEncryptionService`); offline fallback via `PII_ENCRYPTION_MODE=local` (`LocalAesPiiEncryptionService`) | Least-privilege ACL policy ([`bike-and-bids-policy.hcl`](../infra/vault/bike-and-bids-policy.hcl)) allowing `update` only on `transit/encrypt/bikefax-pii` and `transit/decrypt/bikefax-pii`; supports zero-downtime key rotation (`vault:v1:` -> `vault:v2:`) |
 | **`secret/bike-and-bids-backend`** | Confidential OAuth2 `client-secret` + external API secrets (`spring.security.oauth2.client.registration.keycloak.client-secret`, `app.verification.*`) | Seeded by `infra\vault\setup-vault.ps1` (`dev-keycloak-bff-secret`); read via `spring.config.import=optional:vault://` | Spring Cloud Vault with `fail-fast: true` (`application-prod.yml`), AppRole or K8s/cloud IAM auth instead of static root token |
-| **`sys/audit`** | Tamper-evident cryptographic audit log of every Transit decrypt call | Dev server in-memory console/stdout | File/syslog audit backend shipped to SIEM alongside MySQL `verification_access_logs` |
+| **`sys/audit`** | Tamper-evident cryptographic audit log of every Transit decrypt call | Dev server in-memory console/stdout | File/syslog audit backend shipped to SIEM alongside PostgreSQL `verification_access_logs` |
 
 ### Keycloak BFF Auth Architecture (Zero Tokens in Browser JS)
 * **Realm:** `bike-and-bids` (`infra/keycloak/bike-and-bids-realm.json`) with realm roles `BUYER`, `SELLER`, `MECHANIC`, `ADMIN`.
@@ -581,7 +581,7 @@ sequenceDiagram
 | :--- | :--- | :--- | :--- |
 | **Health** | `GET /api/v1/health` | Application health check | Public |
 | **BFF Auth** | `GET /api/v1/auth/session`, `GET /api/v1/auth/login`, `GET /api/v1/auth/register`, `POST /api/v1/auth/logout` | Inspect session status, start Keycloak OAuth2 login/registration, clear session & return RP-logout URL | Public / BFF Session |
-| **User Profile** | `GET/PATCH /api/v1/auth/me` | Fetch or update JIT-synced user profile in MySQL | Authenticated |
+| **User Profile** | `GET/PATCH /api/v1/auth/me` | Fetch or update JIT-synced user profile in PostgreSQL | Authenticated |
 | **Listings** | `GET /api/v1/listings`, `GET /api/v1/listings/{id}` | Paginated search & full listing details (**non-PII trust badges only**) | Public |
 | **Listings** | `POST /api/v1/listings`, `PATCH /api/v1/listings/{id}`, `POST /api/v1/listings/{id}/publish`, `GET /api/v1/listings/mine`, `POST /api/v1/listings/{id}/media` | Create, edit, publish, attach media, view seller inventory | `SELLER` |
 | **Media** | `POST /api/v1/media/upload`, `GET /api/v1/media/{folder}/{filename}` | Upload & serve local photos/videos | `SELLER`/`MECHANIC` (Upload), Public (GET) |
@@ -605,9 +605,9 @@ Native Windows setup (no Docker/WSL2 required):
 
 * **Java 21 & Node:** Already managed globally via `mise` (`C:\Users\Sneha\.config\mise\config.toml`).
 * **HashiCorp Vault & Maven 3.9:** Managed per-repo via [`.mise.toml`](../.mise.toml) (`vault = "latest"`, `maven = "3.9"`). Vault runs locally via `vault server -dev` on `http://127.0.0.1:8200` (or `.\infra\scripts\start-dev-infra.ps1 -VaultOnly`); [`infra/vault/setup-vault.ps1`](../infra/vault/setup-vault.ps1) enables `transit` (`bikefax-pii`), seeds `secret/bike-and-bids-backend`, and loads [`infra/vault/bike-and-bids-policy.hcl`](../infra/vault/bike-and-bids-policy.hcl).
-* **MySQL 8+ / 26.x Server:** Installed via Scoop (`mysql`, started with `mysqld --standalone` or console service); create schema `bike_and_bids` (`utf8mb4_unicode_ci`) before booting Spring Boot so Flyway runs `V1__`..`V7__`.
-* **Keycloak (Native Windows `kc.bat`):** Uses `KEYCLOAK_HOME`, `C:\keycloak`, or `.tools\keycloak` (`kc.bat start-dev --http-port=8180 --import-realm`) with [`infra/keycloak/bike-and-bids-realm.json`](../infra/keycloak/bike-and-bids-realm.json).
-* **Spring Boot (`dev` profile):** `cd backend; mvn spring-boot:run "-Dspring-boot.run.profiles=dev"` connects to MySQL (`3306`), Keycloak (`8180`), and Vault (`8200` via `optional:vault://` for `client-secret` and `bikefax-pii`). Swagger UI is exposed at `/swagger-ui.html`.
+* **PostgreSQL 19.x Server:** Installed via Scoop (`postgresql`, started with `pg_ctl -D $env:PGDATA start` or `postgres.exe -D $env:PGDATA`); create databases `bike_and_bids` and `keycloak` before booting Spring Boot and Keycloak so Flyway runs `V1__`..`V7__` and Keycloak initializes its schema.
+* **Keycloak (Native Windows `kc.bat`):** Uses `KEYCLOAK_HOME`, `C:\keycloak`, or `.tools\keycloak` (`kc.bat start-dev --http-port=8180 --import-realm` with `KC_DB=postgres` pointing at `jdbc:postgresql://localhost:5432/keycloak`) and [`infra/keycloak/bike-and-bids-realm.json`](../infra/keycloak/bike-and-bids-realm.json).
+* **Spring Boot (`dev` profile):** `cd backend; mvn spring-boot:run "-Dspring-boot.run.profiles=dev"` connects to PostgreSQL (`5432`), Keycloak (`8180`), and Vault (`8200` via `optional:vault://` for `client-secret` and `bikefax-pii`). Swagger UI is exposed at `/swagger-ui.html`.
 * **React + Vite Dev Server (`frontend/`):** `cd frontend; npm install; npm run dev -- --host --port 5173` serves the SPA on `http://localhost:5173` and proxies `/api`, `/oauth2`, `/login`, and `/ws` (`xfwd: true`) to `http://localhost:8080`.
 
 ---
@@ -615,7 +615,7 @@ Native Windows setup (no Docker/WSL2 required):
 ## 9. Build Phases & Status
 
 1. **Phase 1 — Backend Foundation & Security Infra (Complete):**
-   * Maven POM (`Spring Boot 3.4`, `spring-boot-starter-oauth2-client` BFF + `spring-boot-starter-oauth2-resource-server`, `spring-cloud-starter-vault-config`, Flyway, MySQL), `V1__`..`V7__` SQL schema, `SpaCsrfTokenRequestHandler`, `KeycloakOidcUserService`, `KeycloakJwtAuthenticationConverter`, `AuthController`/`AuthService`, and `VaultTransitPiiEncryptionService` + `LocalAesPiiEncryptionService`.
+   * Maven POM (`Spring Boot 3.4`, `spring-boot-starter-oauth2-client` BFF + `spring-boot-starter-oauth2-resource-server`, `spring-cloud-starter-vault-config`, Flyway, PostgreSQL), `V1__`..`V7__` SQL schema, `SpaCsrfTokenRequestHandler`, `KeycloakOidcUserService`, `KeycloakJwtAuthenticationConverter`, `AuthController`/`AuthService`, and `VaultTransitPiiEncryptionService` + `LocalAesPiiEncryptionService`.
 2. **Phase 2 — Core Marketplace, Vehicle History & Auction Engine (Complete):** `listing`, `vehiclehistory` (consent audit, Vault Transit encryption, DigiLocker/eChallan clients + mock, `MechanicDossierAccessGuard`), `auction` (`PESSIMISTIC_WRITE` + soft-close + STOMP WebSocket + `AuctionExpiryJob`), and `offer` APIs.
 3. **Phase 3 — Mechanic Delivery, Payment & Inspection Module (Complete):** `media`, `payment` (`MockPaymentGateway`), `inspection` (`MechanicController`, `BookingController`, `InspectionController`, 24-point checklist + `GREEN/YELLOW/RED` verdict engine).
 4. **Phase 4 — React Frontend (Complete):** Built React 19 + TypeScript + Vite 6 + Tailwind v4 SPA (`ExplorePage`, `ListingDetailPage`, `SellPage`, `BookingsPage`, `MechanicPage`) with zero browser JWTs (BFF `HttpOnly` cookie + `X-XSRF-TOKEN`), BikeWale-inspired filtering, Cars & Bids soft-close live bidding over STOMP, and Spinny-style BikeFax trust badges & 24-point inspection scorecard.

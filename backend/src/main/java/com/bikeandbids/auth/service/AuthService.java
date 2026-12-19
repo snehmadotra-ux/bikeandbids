@@ -22,7 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Synchronizes authenticated Keycloak OIDC identities (BFF OidcUser or Bearer Jwt) into the local MySQL users table.
+ * Synchronizes authenticated Keycloak OIDC identities (BFF OidcUser or Bearer Jwt) into the local PostgreSQL users table.
  */
 @Service
 public class AuthService {

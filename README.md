@@ -21,7 +21,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for full ER diagrams, sequence 
 
 ## Project Structure
 
-- `backend/` — Spring Boot 3.4 (Java 21, Maven, MySQL, Flyway `V1`–`V7`, OAuth2 Client BFF + Resource Server, Spring Cloud Vault, STOMP WebSockets)
+- `backend/` — Spring Boot 3.4 (Java 21, Maven, PostgreSQL, Flyway `V1`–`V7`, OAuth2 Client BFF + Resource Server, Spring Cloud Vault, STOMP WebSockets)
 - `frontend/` — React 19 + TypeScript + Vite 6 + Tailwind CSS v4 SPA (`ExplorePage`, `ListingDetailPage`, `SellPage`, `BookingsPage`, `MechanicPage`)
 - `infra/` — Native Windows scripts for HashiCorp Vault (`mise`) and Keycloak (`kc.bat`), Vault ACL policy, and realm configuration
 - `docs/` — System architecture blueprint ([ARCHITECTURE.md](docs/ARCHITECTURE.md)) and UI screenshots
@@ -29,19 +29,18 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for full ER diagrams, sequence 
 ## Prerequisites (Native Windows — Option A)
 
 - Java 21 & Node (via existing system/global `mise`)
-- MySQL 8+ / 26.x running locally (Scoop `mysql`)
+- PostgreSQL 19.x running locally (Scoop `postgresql`)
 - `mise` (provides HashiCorp Vault & Maven 3.9 via `.mise.toml`)
 
 ## Local Setup & Run
 
-1. **Start MySQL and create the `bike_and_bids` schema:**
+1. **Start PostgreSQL and create the `bike_and_bids` and `keycloak` databases:**
    ```powershell
-   mysqld --standalone
+   pg_ctl -D $env:PGDATA start
    ```
    ```sql
-   CREATE DATABASE IF NOT EXISTS bike_and_bids
-     CHARACTER SET utf8mb4
-     COLLATE utf8mb4_unicode_ci;
+   CREATE DATABASE bike_and_bids;
+   CREATE DATABASE keycloak;
    ```
 
 2. **Start HashiCorp Vault + Keycloak:**
@@ -50,7 +49,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for full ER diagrams, sequence 
    ```
    *(Pass `-VaultOnly` to start only HashiCorp Vault.)*
    - Vault runs on `http://127.0.0.1:8200` (dev token `dev-root-token`, Transit key `bikefax-pii`, KV secret `secret/bike-and-bids-backend`).
-   - Keycloak runs on `http://localhost:8180` with realm `bike-and-bids` imported.
+   - Keycloak runs on `http://localhost:8180` backed by PostgreSQL (`keycloak` DB) with realm `bike-and-bids` imported.
    - Dev Keycloak accounts (password `Password@123`): `buyer@bikeandbids.in`, `seller@bikeandbids.in`, `mechanic@bikeandbids.in`, `admin@bikeandbids.in`.
 
 3. **Start the Spring Boot BFF backend (`dev` profile):**

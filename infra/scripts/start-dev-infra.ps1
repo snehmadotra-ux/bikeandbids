@@ -132,8 +132,8 @@ if (Test-PortListening 8180) {
     New-Item -ItemType Directory -Force -Path $importDir | Out-Null
     Copy-Item -Path $realmFile -Destination (Join-Path $importDir "bike-and-bids-realm.json") -Force
 
-    Write-Host "Starting Keycloak on http://localhost:8180 (realm: bike-and-bids)..."
-    $kcCmd = "`$env:KC_BOOTSTRAP_ADMIN_USERNAME = if (`$env:KC_BOOTSTRAP_ADMIN_USERNAME) { `$env:KC_BOOTSTRAP_ADMIN_USERNAME } else { 'admin' }; `$env:KC_BOOTSTRAP_ADMIN_PASSWORD = if (`$env:KC_BOOTSTRAP_ADMIN_PASSWORD) { `$env:KC_BOOTSTRAP_ADMIN_PASSWORD } else { 'admin' }; & '$kcBat' start-dev --http-port=8180 --import-realm"
+    Write-Host "Starting Keycloak on http://localhost:8180 (realm: bike-and-bids, db: postgres)..."
+    $kcCmd = "`$env:KC_BOOTSTRAP_ADMIN_USERNAME = if (`$env:KC_BOOTSTRAP_ADMIN_USERNAME) { `$env:KC_BOOTSTRAP_ADMIN_USERNAME } else { 'admin' }; `$env:KC_BOOTSTRAP_ADMIN_PASSWORD = if (`$env:KC_BOOTSTRAP_ADMIN_PASSWORD) { `$env:KC_BOOTSTRAP_ADMIN_PASSWORD } else { 'admin' }; `$env:KC_DB = 'postgres'; `$env:KC_DB_URL = if (`$env:KC_DB_URL) { `$env:KC_DB_URL } else { 'jdbc:postgresql://localhost:5432/keycloak' }; `$env:KC_DB_USERNAME = if (`$env:KC_DB_USERNAME) { `$env:KC_DB_USERNAME } else { 'postgres' }; if (-not `$env:KC_DB_PASSWORD) { `$env:KC_DB_PASSWORD = '' }; & '$kcBat' start-dev --http-port=8180 --import-realm"
     Start-Process $shellExe -ArgumentList "-NoExit", "-Command", $kcCmd
 }
 

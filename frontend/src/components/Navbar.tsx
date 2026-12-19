@@ -1,6 +1,5 @@
-import { useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { Bike, KeyRound, LogOut, ShieldCheck, Wrench, CalendarCheck, PlusCircle } from 'lucide-react';
+import { Bike, LogOut, Wrench, CalendarCheck, PlusCircle } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 
 const ROLE_BADGE_STYLES: Record<string, string> = {
@@ -12,7 +11,6 @@ const ROLE_BADGE_STYLES: Record<string, string> = {
 
 export function Navbar() {
   const { authenticated, profile, login, register, logout } = useAuth();
-  const [showDevAccounts, setShowDevAccounts] = useState(false);
 
   const navClass = ({ isActive }: { isActive: boolean }) =>
     `inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
@@ -65,14 +63,6 @@ export function Navbar() {
             <>
               <button
                 type="button"
-                onClick={() => setShowDevAccounts((v) => !v)}
-                className="hidden items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 sm:inline-flex"
-              >
-                <KeyRound className="h-3.5 w-3.5 text-emerald-400" />
-                Dev Logins
-              </button>
-              <button
-                type="button"
                 onClick={register}
                 className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm font-medium text-slate-200 hover:bg-slate-800"
               >
@@ -113,36 +103,6 @@ export function Navbar() {
                 <LogOut className="h-3.5 w-3.5" />
                 Sign Out
               </button>
-            </div>
-          )}
-
-          {showDevAccounts && !authenticated && (
-            <div className="absolute right-0 top-12 z-50 w-72 rounded-xl border border-slate-700 bg-slate-900 p-3.5 text-xs shadow-xl">
-              <div className="mb-2 flex items-center justify-between font-semibold text-white">
-                <span className="flex items-center gap-1.5">
-                  <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                  Keycloak Dev Credentials
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowDevAccounts(false)}
-                  className="text-slate-400 hover:text-white"
-                >
-                  ✕
-                </button>
-              </div>
-              <p className="mb-2 text-slate-400">
-                Password for all dev accounts:{' '}
-                <code className="rounded bg-slate-800 px-1.5 py-0.5 text-emerald-300">
-                  Password@123
-                </code>
-              </p>
-              <ul className="space-y-1.5 text-slate-300">
-                <li>• <code className="text-sky-300">buyer@bikeandbids.in</code> (BUYER)</li>
-                <li>• <code className="text-amber-300">seller@bikeandbids.in</code> (SELLER)</li>
-                <li>• <code className="text-emerald-300">mechanic@bikeandbids.in</code> (MECHANIC)</li>
-                <li>• <code className="text-purple-300">admin@bikeandbids.in</code> (ADMIN)</li>
-              </ul>
             </div>
           )}
         </div>
